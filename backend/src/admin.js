@@ -2,6 +2,7 @@ import { audit, transact } from './db.js';
 import { findOrder, orderSelect, orderView, settings } from './orders.js';
 import { changeJob, printerView, queueTestPage, validQueue } from './printing.js';
 import { HttpError } from './security.js';
+import { approveReceipt, paymentReceiptPath, receiptList, ReceiptError } from './payment-receipts.js';
 
 const roles = req => `admin:${req.admin.id}`;
 const pendingJobs = ['QUEUED', 'PROCESSING', 'SUBMITTED_TO_PRINTER', 'RETRY_PENDING'];
@@ -64,7 +65,7 @@ function orderDetail(db, id) {
       updatedAt: new Date(attempt.updatedAt).toISOString() }));
   const events = db.prepare('SELECT action, actor, detail, created_at AS createdAt FROM audit_logs WHERE order_id = ? ORDER BY id DESC LIMIT 100')
     .all(id).map(event => ({ ...event, detail: JSON.parse(event.detail), createdAt: new Date(event.createdAt).toISOString() }));
-  return { ...orderView(row), attempts, events };
+  return { ...orderView(row), attempts, events, paymentReceipts: receiptList(db, id) };
 }
 
 const aggregates = `count(*) AS orders,
@@ -145,10 +146,29 @@ function saveSettings(db, input, actor) {
   });
 }
 
-export function registerAdmin(app, db) {
+export function registerAdmin(app, db, config) {
   app.get('/api/admin/overview', (req, res) => res.json(overview(db)));
   app.get('/api/admin/orders', (req, res) => res.json(orders(db, req.query)));
   app.get('/api/admin/orders/:id', (req, res) => res.json(orderDetail(db, req.params.id)));
+  app.get('/api/admin/orders/:id/payment-receipts/:receiptId', (req, res) => {
+    const receipt = db.prepare(`SELECT r.id FROM payment_receipts r JOIN payments p ON p.id = r.payment_id
+      WHERE r.id = ? AND p.order_id = ? AND r.deleted_at IS NULL`).get(req.params.receiptId, req.params.id);
+    if (!receipt) throw new HttpError(404, 'Receipt unavailable.');
+    res.type('png').set('Content-Disposition', 'inline; filename="payment-receipt.png"').sendFile(paymentReceiptPath(config, receipt.id));
+  });
+  app.post('/api/admin/orders/:id/approve-receipt', (req, res) => {
+    const payment = db.prepare('SELECT * FROM payments WHERE order_id = ?').get(req.params.id);
+    if (!payment) throw new HttpError(404, 'Order unavailable.');
+    if (req.body?.confirmed !== true) throw new ReceiptError(400, 'Inspect the receipt and confirm its amount and transaction ID first.');
+    try {
+      approveReceipt(db, payment.id, req.body.receiptId,
+        { amount: req.body.amount, transactionReference: req.body.transactionReference }, roles(req));
+    } catch (error) {
+      audit(db, roles(req), 'PAYMENT_RECEIPT_APPROVAL_REJECTED', payment.order_id, { reason: error.message });
+      throw error;
+    }
+    res.json(orderDetail(db, payment.order_id));
+  });
   app.get('/api/admin/reports', (req, res) => res.json(reports(db, req.query)));
   app.get('/api/admin/reports.csv', (req, res) => {
     const data = exportReports(db, req.query);

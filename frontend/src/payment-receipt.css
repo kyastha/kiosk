@@ -1,0 +1,24 @@
+.receipt-upload { display: grid; gap: 13px; padding-top: 22px; margin-top: 22px; border-top: 1px solid var(--line); text-align: left; }
+.receipt-upload h2 { font-size: 1.2rem; }
+.receipt-upload p { margin-top: 6px; font-size: .94rem; }
+.receipt-upload .field { margin-bottom: 0; }
+.receipt-upload input[type='file'] { font-size: .875rem; padding: 12px; }
+.receipt-review-note { padding: 12px; border-radius: 10px; color: #23447d; background: #eef4ff; }
+.receipt-admin-review { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 6px; }
+.receipt-inspection { display: grid; gap: 14px; padding: 18px; margin-top: 14px; border: 1px solid var(--line); border-radius: 14px; }
+.receipt-inspection img { max-height: 450px; object-fit: contain; justify-self: start; }
+.receipt-inspection form { display: grid; gap: 14px; }
+.receipt-confirm { display: flex; align-items: flex-start; gap: 10px; line-height: 1.5; }
+.receipt-confirm input { flex-shrink: 0; width: 18px; height: 18px; margin-top: 3px; }
+.payment-success { animation: payment-confirm-in .3s ease-out both; }
+.payment-success-art { position: relative; display: grid; place-items: center; width: 210px; height: 160px; margin: 0 auto 15px; }
+.payment-success-check { width: 76px; height: 76px; color: #164dff; }
+.payment-success-animation { position: absolute; inset: 0; width: 100%; height: 100%; border: none; background: transparent; opacity: 0; pointer-events: none; }
+.payment-success-art[data-loaded='true'] .payment-success-animation { opacity: 1; }
+.payment-success-art[data-loaded='true'] .payment-success-check { position: absolute; z-index: 1; right: 0; bottom: 0; width: 30px; height: 30px; background: #fff; border-radius: 50%; }
+.payment-success-art-compact { width: 46px; height: 46px; margin: 0; }
+.payment-success-art-compact .payment-success-check { width: 30px; height: 30px; }
+.payment-success-art-compact[data-loaded='true'] .payment-success-check { width: 16px; height: 16px; }
+.payment-success .button { margin-top: 20px; }
+@keyframes payment-confirm-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .payment-success { animation: none; } }

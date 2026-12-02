@@ -180,6 +180,20 @@ function failPayment(db, payment, now, action, eventId = null) {
   audit(db, 'fake-provider', action, payment.order_id);
 }
 
+// Call only inside the caller's SQLite transaction, after validating the current payment.
+export function releaseTestPayment(db, current, eventId, actor = 'fake-provider', action = 'PAYMENT_TEST_PAID', detail = {}) {
+  const now = Date.now();
+  const receipt = `TEST-${String(current.id).padStart(7, '0')}`;
+  db.prepare("UPDATE payments SET status = 'TEST_PAID', receipt_number = ?, event_id = ?, updated_at = ? WHERE id = ?")
+    .run(receipt, eventId, now, current.id);
+  db.prepare("UPDATE orders SET payment_status = 'TEST_PAID', print_status = 'QUEUED', updated_at = ? WHERE id = ?")
+    .run(now, current.order_id);
+  db.prepare("INSERT INTO print_jobs (id, order_id, status, created_at, updated_at) VALUES (?, ?, 'QUEUED', ?, ?)")
+    .run(randomUUID(), current.order_id, now, now);
+  audit(db, actor, action, current.order_id, { ...detail, amount: current.amount, receipt });
+  return 'TEST_PAID';
+}
+
 export function applyPaymentEvent(db, provider, payment, event) {
   return transact(db, () => {
     const current = db.prepare('SELECT * FROM payments WHERE id = ?').get(payment.id);
@@ -202,15 +216,7 @@ export function applyPaymentEvent(db, provider, payment, event) {
       failPayment(db, current, now, 'PAYMENT_FAILED', event.id);
       return 'FAILED';
     }
-    const receipt = `TEST-${String(current.id).padStart(7, '0')}`;
-    db.prepare("UPDATE payments SET status = 'TEST_PAID', receipt_number = ?, event_id = ?, updated_at = ? WHERE id = ?")
-      .run(receipt, event.id, now, current.id);
-    db.prepare("UPDATE orders SET payment_status = 'TEST_PAID', print_status = 'QUEUED', updated_at = ? WHERE id = ?")
-      .run(now, current.order_id);
-    db.prepare("INSERT INTO print_jobs (id, order_id, status, created_at, updated_at) VALUES (?, ?, 'QUEUED', ?, ?)")
-      .run(randomUUID(), current.order_id, now, now);
-    audit(db, 'fake-provider', 'PAYMENT_TEST_PAID', current.order_id, { amount: current.amount, receipt });
-    return 'TEST_PAID';
+    return releaseTestPayment(db, current, event.id);
   });
 }
 

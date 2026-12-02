@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, money, statusLabels, TEST_LABEL } from './api.js';
 import { useLiveSnapshot } from './live.js';
 import { PrinterArtwork } from './print-artwork.jsx';
+import { PaymentAnimation } from './payment-success.jsx';
 import './kiosk.css';
 
 const confirmationMs = 3000;
@@ -180,7 +181,7 @@ export default function Kiosk({ online }) {
           <div className="kiosk-artwork-wrap"><PrinterArtwork phone compact className="kiosk-artwork" /></div>
           <div className="kiosk-status" data-phase={phase} aria-live="polite">
             <div className="kiosk-status-inner" key={phase}>
-              <span className="kiosk-status-icon"><Icon size={21} aria-hidden="true" /></span>
+              <span className="kiosk-status-icon">{phase === 'paid' ? <PaymentAnimation compact online={online} /> : <Icon size={21} aria-hidden="true" />}</span>
               <div><h2>{title}</h2><p>{description}</p></div>
               {(phase === 'idle' || phase === 'paid') && <span className="kiosk-status-check"><Check size={22} aria-hidden="true" /></span>}
             </div>

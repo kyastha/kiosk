@@ -1,7 +1,9 @@
 export class ApiError extends Error {
-  constructor(message, status) {
+  constructor(message, status, data) {
     super(message);
     this.status = status;
+    this.ocrFailed = data?.ocrFailed === true;
+    this.receiptId = typeof data?.receiptId === 'string' ? data.receiptId : null;
   }
 }
 
@@ -26,6 +28,7 @@ export async function api(path, { method = 'GET', body, signal, headers = {} } =
     throw new ApiError(
       data?.error || 'The kiosk could not complete that request. Please try again.',
       response.status,
+      data,
     );
   }
   if (!data && response.status !== 204) {

@@ -236,3 +236,66 @@ test('staff sign-in, orders, reports and printer configuration', async ({ page }
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Administrator sign in' })).toBeVisible();
 });
+
+test('receipt upload retries an incorrect amount, verifies from the scanner and confirms with an offline animation fallback', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'Real receipt OCR and camera integration use the desktop test engine.');
+  await page.route('https://lottie.host/**', route => route.abort());
+  const { default: sharp } = await import('sharp');
+  async function screenshot(amount, reference) {
+    const buffer = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="400"><rect width="100%" height="100%" fill="white"/><g font-family="Arial" font-size="44"><text x="40" y="80">Transaction Successful</text><text x="40" y="170">Amount NPR ${amount}</text><text x="40" y="260">Transaction ID: ${reference}</text></g></svg>`)).png().toBuffer();
+    return { name: 'receipt.png', mimeType: 'image/png', buffer };
+  }
+  await createOrder(page, 'Receipt browser example');
+  await page.getByLabel('Payment receipt image').setInputFiles(await screenshot('9.00', 'BROWSERWRONG123'));
+  await page.getByRole('button', { name: 'Upload Payment Receipt', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('match this order total');
+  await expect(page.getByText('Your receipt is saved privately.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Complete test payment' })).toBeVisible();
+  await startPaymentScanner(page);
+  await page.getByLabel('Payment receipt image').setInputFiles(await screenshot('10.00', 'BROWSERVALID123'));
+  await page.getByRole('button', { name: 'Upload Payment Receipt', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Test payment accepted' })).toBeVisible();
+  await expect(page.locator('.payment-success-check')).toBeVisible();
+  await expect(page.locator('.payment-success-animation')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Track print order' }).click();
+  await expect(page.getByRole('heading', { name: 'Your print order' })).toBeVisible();
+  await expect(page.locator('.print-progress [aria-current="step"]')).toHaveText('Queued');
+  await expect(page.getByRole('link', { name: 'Download PDF receipt' })).toBeVisible();
+});
+
+test('admin receipt approval triggers live Lottie confirmation then transitions to print status', async ({ page, context }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'Animation lifecycle is covered on the desktop browser.');
+  await page.route('https://lottie.host/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Test animation frame</title>' }));
+  await createOrder(page, 'Live confirmation example');
+  const status = new URL(page.url());
+  const order = await (await page.request.get('/api' + status.pathname + status.search)).json();
+  const { default: sharp } = await import('sharp');
+  const image = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="400"><rect width="100%" height="100%" fill="white"/><g font-family="Arial" font-size="44"><text x="40" y="80">Transaction Successful</text><text x="40" y="170">Amount NPR 10.00</text><text x="40" y="260">Reference code: MANUALBROWSER123</text></g></svg>')).png().toBuffer();
+  await page.getByLabel('Payment receipt image').setInputFiles({ name: 'manual-receipt.png', mimeType: 'image/png', buffer: image });
+  await page.getByRole('button', { name: 'Upload Payment Receipt', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('reference ID');
+  const admin = await context.newPage();
+  await admin.goto('/admin');
+  await admin.getByLabel('Username').fill('browser-admin');
+  await admin.getByLabel('Password').fill(process.env.KIOSK_BROWSER_ADMIN_PASSWORD);
+  await admin.getByRole('button', { name: 'Sign in' }).click();
+  await admin.getByRole('navigation', { name: 'Administrator sections' }).getByRole('button', { name: 'Orders', exact: true }).click();
+  await admin.getByLabel('Order ID or customer').fill(order.id);
+  await admin.getByRole('button', { name: 'Apply filters' }).click();
+  await admin.getByRole('button', { name: order.id, exact: true }).click();
+  await admin.getByRole('button', { name: 'Inspect receipt' }).click();
+  await expect(admin.getByAltText('Uploaded payment receipt for administrator review')).toBeVisible();
+  await admin.getByLabel('Receipt transaction/reference ID').fill('MANUALBROWSER123');
+  await admin.getByRole('checkbox', { name: /I inspected the successful receipt/ }).check();
+  await admin.getByRole('button', { name: 'Approve receipt and queue print' }).click();
+  await page.bringToFront();
+  await expect(page.getByRole('heading', { name: 'Test payment accepted' })).toBeVisible();
+  const animation = page.getByTitle('Payment confirmation animation');
+  await expect(animation).toBeVisible();
+  await expect(animation).toHaveAttribute('src', 'https://lottie.host/embed/81889a50-8992-46bc-b655-ac0d8756f75c/0vCZXfp96u.lottie');
+  expect(await animation.evaluate(frame => getComputedStyle(frame).borderStyle)).toBe('none');
+  expect(await animation.evaluate(frame => getComputedStyle(frame).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+  await expect(page.getByRole('heading', { name: 'Your print order' })).toBeVisible();
+  await expect(page.locator('.print-progress [aria-current="step"]')).toHaveText('Queued');
+  await expect(admin.getByRole('button', { name: 'Approve receipt and queue print' })).toHaveCount(0);
+});

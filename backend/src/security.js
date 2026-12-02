@@ -23,9 +23,9 @@ export function cookieOptions(config) {
   return { httpOnly: true, sameSite: 'strict', secure: config.secure, path: '/' };
 }
 
-export function throttle(limit, windowMs = 60_000) {
+export function throttle(limit, windowMs = 60_000, message = { error: 'Too many requests. Try again shortly.' }) {
   return rateLimit({ limit, windowMs, standardHeaders: 'draft-8', legacyHeaders: false,
-    message: { error: 'Too many requests. Try again shortly.' } });
+    message });
 }
 
 const sessionLifetime = 8 * 60 * 60 * 1000;

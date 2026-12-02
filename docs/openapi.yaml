@@ -211,6 +211,34 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '429': { $ref: '#/components/responses/Error' }
+  /api/payments/{reference}/verify-receipt:
+    parameters:
+      - $ref: '#/components/parameters/Reference'
+      - name: X-Order-Key
+        in: header
+        description: Private order capability; optional when the request has the owning checkout browser cookie.
+        schema: { type: string }
+    post:
+      summary: Verify a private receipt with local OCR and release at most one test print job
+      description: Requires checkout ownership or X-Order-Key. Six uploads per minute per IP, five saved attempts per payment. OCR never confirms bank settlement.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [receipt]
+              properties:
+                receipt: { type: string, format: binary, description: PNG, JPEG or WEBP up to 5 MiB and 12 megapixels }
+      responses:
+        '200': { $ref: '#/components/responses/Payment' }
+        '400': { $ref: '#/components/responses/ReceiptError' }
+        '403': { $ref: '#/components/responses/ReceiptError' }
+        '409': { $ref: '#/components/responses/ReceiptError' }
+        '413': { $ref: '#/components/responses/ReceiptError' }
+        '422': { $ref: '#/components/responses/ReceiptError' }
+        '429': { $ref: '#/components/responses/ReceiptError' }
+        '503': { $ref: '#/components/responses/ReceiptError' }
   /api/admin/login:
     post:
       summary: Create an administrator session
@@ -270,6 +298,41 @@ paths:
       responses:
         '200': { description: Order details }
         '404': { $ref: '#/components/responses/Error' }
+  /api/admin/orders/{id}/payment-receipts/{receiptId}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - { name: receiptId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      security: [{ adminCookie: [] }]
+      summary: Inspect a retained private payment receipt image
+      responses:
+        '200': { $ref: '#/components/responses/Png' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/orders/{id}/approve-receipt:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      security: [{ adminCookie: [] }]
+      summary: Approve an inspected receipt with the same expiry, duplicate and single-job protections as OCR
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [receiptId, amount, transactionReference, confirmed]
+              properties:
+                receiptId: { type: string, format: uuid }
+                amount: { type: integer, description: Exact stored order total in paisa }
+                transactionReference: { type: string, minLength: 6, maxLength: 80 }
+                confirmed: { const: true }
+      responses:
+        '200': { description: Updated administrative order details including paymentReceipts }
+        '400': { $ref: '#/components/responses/ReceiptError' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/ReceiptError' }
+        '409': { $ref: '#/components/responses/ReceiptError' }
   /api/admin/reports:
     get:
       security: [{ adminCookie: [] }]
@@ -497,6 +560,17 @@ components:
     PrintStatus:
       enum: [PENDING_PAYMENT, PAYMENT_FAILED, QUEUED, PROCESSING, SUBMITTED_TO_PRINTER, COMPLETED, COMPLETION_UNCONFIRMED, FAILED, RETRY_PENDING, CANCELLED]
   responses:
+    ReceiptError:
+      description: Receipt verification was rejected without releasing a print job. An unclear receipt remains available for authenticated staff review.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error, ocrFailed]
+            properties:
+              error: { type: string }
+              ocrFailed: { const: true }
+              receiptId: { type: string, format: uuid }
     Error:
       description: Request could not be completed
       content:

@@ -15,6 +15,8 @@ import { api, dateTime, localLink, money, orderInfo, statusLabels, TEST_LABEL } 
 import { useLiveSnapshot } from './live.js';
 import { PrintProgress } from './print-progress.jsx';
 import { Details, ErrorMessage, Footer, Header, Loading, Status } from './ui.jsx';
+import ReceiptUpload from './receipt-upload.jsx';
+import { acknowledgePayment, PaymentSuccess, usePaymentConfirmation } from './payment-success.jsx';
 
 function TestNotice() {
   return (
@@ -55,9 +57,11 @@ function useResource(url, online, pollInterval = 0, shouldPoll) {
   return { value, error, update: setValue, refresh: () => setRevision((count) => count + 1) };
 }
 
+const shouldPollPayment = payment => payment.paymentStatus === 'PENDING';
+
 export function Payment({ reference, online }) {
   const route = '/api/payments/' + encodeURIComponent(reference);
-  const resource = useResource(reference && route, online);
+  const resource = useResource(reference && route, online, 2500, shouldPollPayment);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   const [pin, setPin] = useState('');
@@ -66,6 +70,12 @@ export function Payment({ reference, online }) {
   const failed = payment?.paymentStatus === 'FAILED';
   const locked = payment?.pinAttemptsRemaining === 0;
   const originalOrder = payment && reviewedOrder(payment.orderId);
+  const feed = originalOrder ? new URL(originalOrder.statusUrl).pathname.replace('/orders/', '/ws/orders/') + new URL(originalOrder.statusUrl).search : '';
+  const live = useLiveSnapshot(feed, online);
+  useEffect(() => { if (live.value?.paymentStatus === 'TEST_PAID' && !paid) resource.refresh(); }, [live.value?.paymentStatus, paid]);
+  const confirming = usePaymentConfirmation(payment?.orderId, paid, () => {
+    if (originalOrder) window.location.assign(originalOrder.statusUrl);
+  });
 
   useEffect(() => { setPin(''); setActionError(''); }, [reference]);
 
@@ -86,6 +96,10 @@ export function Payment({ reference, online }) {
       setBusy(false);
     }
   }
+
+  if (confirming) return <><Header schoolName={payment.schoolName} /><main className="shell focused" id="main">
+    <PaymentSuccess online={online}><a className="button primary full" href={originalOrder?.statusUrl || '/'} onClick={() => acknowledgePayment(payment.orderId)}>
+      {originalOrder ? 'Track print order' : 'Return to kiosk'}</a></PaymentSuccess><Footer /></main></>;
 
   return (
     <>
@@ -175,6 +189,9 @@ export function Payment({ reference, online }) {
                 </form>
               )}
               {busy && <Loading>Verifying test payment…</Loading>}
+              {!paid && !failed && <ReceiptUpload reference={reference} online={online} disabled={busy}
+                accessKey={originalOrder ? new URL(originalOrder.statusUrl).searchParams.get('key') : undefined}
+                onBusy={setBusy} onVerified={resource.update} />}
             </>
           )}
         </section>
@@ -226,6 +243,12 @@ export function OrderStatus({ id, accessKey, online }) {
   const failed = order?.paymentStatus === 'FAILED';
   const paid = order?.paymentStatus === 'TEST_PAID';
   const scannedOrder = order && reviewedOrder(order.id);
+  const [receiptBusy, setReceiptBusy] = useState(false);
+  const confirming = usePaymentConfirmation(id, paid);
+
+  if (confirming) return <><Header schoolName={order?.schoolName} /><main className="shell focused" id="main">
+    <PaymentSuccess online={online}><button className="button primary full" type="button" onClick={() => { acknowledgePayment(id); resource.refresh(); }}>
+      View print status</button></PaymentSuccess><Footer /></main></>;
 
   return (
     <>
@@ -327,6 +350,9 @@ export function OrderStatus({ id, accessKey, online }) {
                     >
                       Open payment simulator <ExternalLink size={17} aria-hidden="true" />
                     </a>}
+                    <ReceiptUpload reference={new URL(order.paymentUrl).pathname.split('/').pop()} accessKey={accessKey}
+                      online={online} disabled={receiptBusy} onBusy={setReceiptBusy}
+                      onVerified={() => resource.refresh()} />
                   </>
                 )}
               </section>

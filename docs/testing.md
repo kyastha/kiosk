@@ -19,6 +19,8 @@ The production frontend build, JavaScript syntax checks and Compose configuratio
 
 Container startup, the school's physical printer and phones, and live Google authorization are deployment acceptance checks.
 
+Receipt integration tests run actual Tesseract OCR with the packaged local English model and cover valid payment, exact paisa parsing, mismatched/ambiguous amounts, reused image/transaction IDs, private image access, administrator approval, expiry, retention and transaction rollback when print-job creation fails. Browser checks cover retrying an incorrect receipt from order status, uploading from the scanner, the blocked-host SVG fallback, a borderless Lottie iframe and automatic transition after a WebSocket confirmation. The iframe contents are a controlled browser fixture; availability of the supplied external animation is not required for payment or printing.
+
 ## On the actual kiosk
 
 1. Open /kiosk on the laptop display and confirm the header is absent. Select Fullscreen in the footer and confirm Live updates appears. Check that the boxed workflow lists steps 1–6 in order and clearly highlights the active step. Scan the permanent QR from a phone and watch the highlight move from Scan to Files. Add two documents, open their previews, adjust settings, then review. Select another workflow step to read its instructions; the active step should stay highlighted, and instructions should follow the current step again when activity advances. Check the layout at 1366×768 and 1280×720 without scrolling.

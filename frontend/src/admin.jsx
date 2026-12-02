@@ -18,6 +18,7 @@ import {
 import { useEffect, useState } from 'react';
 import { api, dateTime, money, orderInfo, statusLabels, TEST_LABEL } from './api.js';
 import { Details, ErrorMessage, Header, Loading, Status } from './ui.jsx';
+import ReceiptReview from './receipt-review.jsx';
 
 const tabs = [
   ['overview', 'Overview', Gauge],
@@ -337,6 +338,7 @@ function OrderDetail({ id, online, close, changed }) {
               This attempt requires printer reconciliation before a retry can be released.
             </p>
           )}
+          <ReceiptReview key={order.id} order={order} online={online} onApproved={() => { query.refresh(); changed(); }} />
           <ErrorMessage message={error} />
           {message && (
             <p className="notice notice-success" role="status">

@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { api, localLink } from './api.js';
 import { decodeFrame, decodePaymentUrl } from './payment-scan.js';
 import { ErrorMessage, Header } from './ui.jsx';
+import { useLiveSnapshot } from './live.js';
+import ReceiptUpload from './receipt-upload.jsx';
+import { acknowledgePayment, PaymentSuccess, usePaymentConfirmation } from './payment-success.jsx';
 import './scanner.css';
 
 export default function Scanner({ online }) {
@@ -12,6 +15,8 @@ export default function Scanner({ online }) {
   const [starting, setStarting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [value, setValue] = useState('');
+  const [receiptOrder, setReceiptOrder] = useState(null);
+  const [receiptBusy, setReceiptBusy] = useState(false);
   const video = useRef(null);
   const stream = useRef(null);
   const generation = useRef(0);
@@ -33,6 +38,17 @@ export default function Scanner({ online }) {
   } catch {
     // A new checkout is available if there is no stored review.
   }
+  const orderUrl = returnUrl === '/' ? null : new URL(returnUrl);
+  const privatePath = orderUrl ? orderUrl.pathname + orderUrl.search : '';
+  const live = useLiveSnapshot(privatePath ? '/ws' + privatePath : '', online);
+  useEffect(() => {
+    if (!privatePath || !online) return;
+    const controller = new AbortController();
+    api('/api' + privatePath, { signal: controller.signal }).then(setReceiptOrder).catch(() => {});
+    return () => controller.abort();
+  }, [privatePath, online]);
+  useEffect(() => { if (live.value) setReceiptOrder(live.value); }, [live.value]);
+  const confirming = usePaymentConfirmation(receiptOrder?.id, receiptOrder?.paymentStatus === 'TEST_PAID', () => window.location.assign(returnUrl));
 
   function stop() {
     generation.current += 1;
@@ -86,7 +102,7 @@ export default function Scanner({ online }) {
   }, [online]);
 
   async function openPayment(decoded) {
-    if (!config || !sessionId || verification.current || !onlineNow.current) return;
+    if (!config || !sessionId || verification.current || !onlineNow.current || receiptBusy) return;
     stop();
     const controller = new AbortController();
     verification.current = controller;
@@ -122,7 +138,7 @@ export default function Scanner({ online }) {
   }
 
   async function start() {
-    if (openingCamera.current || verification.current || !config || !sessionId || !onlineNow.current) return;
+    if (openingCamera.current || verification.current || !config || !sessionId || !onlineNow.current || receiptBusy) return;
     stop();
     setError('');
     openingCamera.current = true;
@@ -208,6 +224,14 @@ export default function Scanner({ online }) {
     start();
   }, [config, online, sessionId]);
 
+  useEffect(() => {
+    if (receiptOrder?.paymentStatus === 'TEST_PAID') { stop(); cancelVerification(); }
+  }, [receiptOrder?.paymentStatus]);
+
+  if (confirming) return <><Header schoolName={config?.schoolName} /><main className="shell focused" id="main">
+    <PaymentSuccess online={online}><a className="button primary full" href={returnUrl} onClick={() => acknowledgePayment(receiptOrder.id)}>Track print order</a></PaymentSuccess>
+  </main></>;
+
   return (
     <>
       <Header schoolName={config?.schoolName} />
@@ -221,7 +245,7 @@ export default function Scanner({ online }) {
             type="button"
             className="button primary full"
             onClick={running ? stop : start}
-            disabled={!config || !sessionId || starting || busy || !online}
+            disabled={!config || !sessionId || starting || busy || receiptBusy || !online}
           >
             {starting ? 'Opening camera…' : running ? 'Stop camera' : 'Start camera'}
           </button>
@@ -236,10 +260,14 @@ export default function Scanner({ online }) {
                 placeholder="Paste the link read by your phone camera"
               />
             </label>
-            <button className="button secondary full" disabled={!config || !sessionId || busy || !online}>
+            <button className="button secondary full" disabled={!config || !sessionId || busy || receiptBusy || !online}>
               {busy ? 'Checking your payment…' : 'Open scanned payment'}
             </button>
           </form>
+          {receiptOrder?.paymentStatus === 'PENDING' && <ReceiptUpload online={online} disabled={busy}
+            reference={new URL(receiptOrder.paymentUrl).pathname.split('/').pop()} accessKey={orderUrl?.searchParams.get('key')}
+            onBusy={processing => { setReceiptBusy(processing); if (processing) { stop(); cancelVerification(); } }}
+            onVerified={result => setReceiptOrder(current => ({ ...current, paymentStatus: result.paymentStatus }))} />}
           <a href={returnUrl}>Return to your order</a>
         </section>
       </main>

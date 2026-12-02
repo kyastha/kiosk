@@ -9,7 +9,7 @@ import QRCode from 'qrcode';
 import { registerAdmin } from './admin.js';
 import { assertKioskSession, createKioskSession, updateKioskActivity } from './activity.js';
 import { createCartOrder, maxCartFiles, quoteCart } from './cart.js';
-import { openDatabase } from './db.js';
+import { audit, openDatabase } from './db.js';
 import { processDocument } from './document-processing.js';
 import {
   applyPaymentEvent, authorizeOrder, createOrder, expirePayments, maintainStorage, orderView,
@@ -17,6 +17,8 @@ import {
 } from './orders.js';
 import { FakePaymentProvider, testNotice } from './payments.js';
 import { demoPaymentView, prepareDemoPayment } from './payment-gateway.js';
+import { recognizeReceipt } from './receipt-ocr.js';
+import { maintainReceiptStorage, ReceiptError, verifyReceipt } from './payment-receipts.js';
 import { registerAgent } from './printing.js';
 import { makeReceipt } from './receipts.js';
 import { cancelReview, scanPayment } from './review.js';
@@ -114,7 +116,7 @@ async function sendQr(res, url) {
   res.type('png').send(await QRCode.toBuffer(url, { width: 360, margin: 4, errorCorrectionLevel: 'M' }));
 }
 
-function registerCustomer(app, db, config) {
+function registerCustomer(app, db, config, receiptRecognizer) {
   const provider = new FakePaymentProvider(config.appSecret);
   const onboardingUrl = config.publicOrigin + '/?kiosk=1';
   app.get('/api/config', (req, res) => {
@@ -181,6 +183,38 @@ function registerCustomer(app, db, config) {
     if (!status) throw new HttpError(400, 'Could not verify this payment.');
     res.json(paymentView(db, provider, { ...payment, status }));
   });
+  let receiptInProgress = false;
+  app.post('/api/payments/:reference/verify-receipt', throttle(6, 60_000,
+    { error: 'Too many receipt uploads. Try again shortly or ask staff for review.', ocrFailed: true }), async (req, res) => {
+    const payment = findPayment(db, req.params.reference);
+    const owner = browserOwner(req, res, config);
+    const owned = owner && db.prepare(`SELECT o.id FROM orders o JOIN documents d ON d.id = o.document_id
+      WHERE o.id = ? AND (o.cart_owner_hash = ? OR (o.cart_owner_hash IS NULL AND d.owner_hash = ?))`).get(payment.order_id, owner, owner);
+    if (!owned) {
+      try { authorizeOrder(db, payment.order_id, req.get('x-order-key')); }
+      catch { throw new ReceiptError(403, 'Open this upload from your private order or the phone used at checkout.'); }
+    }
+    if (payment.status === 'TEST_PAID') { req.resume(); return res.json(paymentView(db, provider, payment)); }
+    if (receiptInProgress) throw new ReceiptError(503, 'Another receipt is being read. Try again shortly.');
+    receiptInProgress = true;
+    try {
+      const upload = multer({ storage: multer.memoryStorage(), limits: { files: 1, fields: 0, parts: 2, fileSize: 5 * 1024 ** 2 } }).single('receipt');
+      try {
+        await new Promise((resolve, reject) => {
+          const aborted = () => reject(new ReceiptError(400, 'The receipt upload was interrupted.'));
+          req.once('aborted', aborted);
+          upload(req, res, error => { req.off('aborted', aborted); error ? reject(error) : resolve(); });
+        });
+      } catch (problem) {
+        const error = new ReceiptError(problem.code === 'LIMIT_FILE_SIZE' ? 413 : 400,
+          problem.code === 'LIMIT_FILE_SIZE' ? 'Receipt images may be at most 5 MB.' : 'Send one PNG, JPG or WEBP image in the receipt field.');
+        audit(db, 'receipt-ocr', 'PAYMENT_RECEIPT_REJECTED', payment.order_id, { reason: error.message });
+        throw error;
+      }
+      const result = await verifyReceipt(db, config, payment, req.file, receiptRecognizer);
+      res.json({ ...paymentView(db, provider, { ...payment, status: result.paymentStatus }), receiptId: result.receiptId });
+    } finally { receiptInProgress = false; }
+  });
 }
 
 function headers(config) {
@@ -194,8 +228,8 @@ function headers(config) {
       directives: {
         'default-src': ["'self'"], 'object-src': ["'none'"], 'base-uri': ["'self'"], 'worker-src': ["'self'"],
         'script-src': ["'self'", ...(google ? ['https://apis.google.com', 'https://accounts.google.com/gsi/client'] : [])],
-        'frame-src': google ? ["'self'", 'https://accounts.google.com', 'https://docs.google.com', 'https://drive.google.com'] : ["'self'"],
-        'connect-src': ["'self'", ...liveOrigins, ...(google ? ['https://accounts.google.com', 'https://www.googleapis.com', 'https://apis.google.com'] : [])],
+        'frame-src': ["'self'", 'https://lottie.host', ...(google ? ['https://accounts.google.com', 'https://docs.google.com', 'https://drive.google.com'] : [])],
+        'connect-src': ["'self'", 'https://lottie.host', ...liveOrigins, ...(google ? ['https://accounts.google.com', 'https://www.googleapis.com', 'https://apis.google.com'] : [])],
         'style-src': ["'self'", ...(google ? ['https://accounts.google.com/gsi/style'] : [])],
         'img-src': ["'self'", 'data:', ...(google ? ['https://*.googleusercontent.com', 'https://*.gstatic.com'] : [])],
         'upgrade-insecure-requests': config.secure ? [] : null,
@@ -204,7 +238,7 @@ function headers(config) {
   });
 }
 
-export function createApp(config, { database } = {}) {
+export function createApp(config, { database, receiptRecognizer = recognizeReceipt } = {}) {
   const db = database || openDatabase(join(config.storage, 'kiosk.sqlite'));
   db.prepare(`INSERT INTO settings VALUES (1, ?, 500, 10, 20, 100, 24)
     ON CONFLICT(id) DO NOTHING`).run(config.schoolName);
@@ -228,9 +262,9 @@ export function createApp(config, { database } = {}) {
   app.use('/api', express.json({ limit: '24kb' }));
   registerAgent(app, db, config);
   app.use('/api', throttle(240));
-  registerCustomer(app, db, config);
+  registerCustomer(app, db, config, receiptRecognizer);
   registerAdminAuth(app, db, config);
-  registerAdmin(app, db);
+  registerAdmin(app, db, config);
   app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint unavailable.' }));
   if (existsSync(join(config.frontendDist, 'index.html'))) {
     app.use(express.static(config.frontendDist, { index: false, dotfiles: 'deny' }));
@@ -244,7 +278,7 @@ export function createApp(config, { database } = {}) {
     const status = Number.isInteger(requestedStatus) && requestedStatus >= 400 && requestedStatus < 600 ? requestedStatus : 500;
     if (status >= 500 && !(error instanceof HttpError)) console.error('Request failed:', error.code || error.name);
     const message = error instanceof HttpError || status < 500 ? error.message : 'The kiosk could not complete this request.';
-    res.status(status).json({ error: message });
+    res.status(status).json({ error: message, ...(error.ocrFailed ? { ocrFailed: true, ...(error.receiptId ? { receiptId: error.receiptId } : {}) } : {}) });
   });
-  return { app, db, maintain: () => maintainStorage(db, config) };
+  return { app, db, maintain: async () => { await maintainStorage(db, config); await maintainReceiptStorage(db, config); } };
 }
