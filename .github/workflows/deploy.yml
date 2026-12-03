@@ -23,19 +23,13 @@ jobs:
           git checkout -- package-lock.json 2>/dev/null || true
           git pull origin main
 
-      - name: Install Dependencies & Build Frontend
+      - name: Build & Restart Docker Container
         working-directory: /home/vps/kiosk
         run: |
-          npm install
-          npm run build
-
-      - name: Restart PM2 Server
-        working-directory: /home/vps/kiosk
-        run: |
-          PUBLIC_ORIGIN=https://kiosk.murari-nidhi.com.np TRUST_PROXY=1 FRONTEND_DIST=/home/vps/kiosk/frontend/dist pm2 restart server --update-env
-          pm2 save
+          docker compose up -d --build
+          docker image prune -f
 
       - name: Verify Health Check
         run: |
-          sleep 3
+          sleep 12
           curl -fsS http://127.0.0.1:3000/api/health
