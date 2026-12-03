@@ -2,6 +2,8 @@
 
 Updated November 20, 2026, using the Asia/Katmandu date. This record preserves the deployment troubleshooting conversation and its unfinished work. Remote results were supplied by the user; server commands were not executed directly by the assistant.
 
+December 3, 2026 correction: the user confirmed the hostname is `kiosk.murari-nidhi.com.np`. The examples below use that corrected hostname. Applying the public-origin fix on the VPS remains unconfirmed.
+
 ## Project and working environment
 
 - Repository supplied by the user: https://github.com/kyastha/kiosk.git.
@@ -63,7 +65,7 @@ Cloudflare state reported by the user:
 - Installing that second tunnel as the default service failed because `/etc/systemd/system/cloudflared.service` already existed. The existing service was not reported uninstalled. The selected approach was to reuse the healthy existing tunnel and append a route, preserving its other applications.
 - `sudo cloudflared tunnel list` failed for lack of `cert.pem`. This management-command failure did not prove that the token-managed service was broken. An account certificate was not required for the next service-state check.
 - A published application route and its CNAME DNS record were successfully created. The intended origin is HTTP on loopback port **3000 on the VPS**, where the connector runs.
-- The hostname was spelled by the user as **`kiosk.murari-me.com.np`**. The user reported that the website opened through the domain. An independent web-tool health request could not access the URL, so external availability was not independently verified.
+- The hostname is **`kiosk.murari-nidhi.com.np`**, as corrected by the user on December 3, 2026. The user previously reported that the website opened through the domain. External availability of the corrected hostname has not been independently verified.
 
 The current Cloudflare dashboard guide uses `Networking → Tunnels`, then the existing tunnel's `Routes → Add route → Published application`. The service URL is `http://127.0.0.1:3000`; if the form separates protocol and address, select HTTP and enter `127.0.0.1:3000`.
 
@@ -76,7 +78,7 @@ The local source establishes that `/api/config` returns `onboardingUrl`, generat
 The user was first advised to put these non-secret settings in `/home/vps/kiosk/.env`, then restart:
 
 ```dotenv
-PUBLIC_ORIGIN=https://kiosk.murari-me.com.np
+PUBLIC_ORIGIN=https://kiosk.murari-nidhi.com.np
 TRUST_PROXY=1
 FRONTEND_DIST=/home/vps/kiosk/frontend/dist
 ```
@@ -84,7 +86,7 @@ FRONTEND_DIST=/home/vps/kiosk/frontend/dist
 Those file edits were **not confirmed**. When the user still reported a localhost QR, the latest proposed commands were:
 
 ```bash
-PUBLIC_ORIGIN=https://kiosk.murari-me.com.np TRUST_PROXY=1 pm2 restart server --update-env
+PUBLIC_ORIGIN=https://kiosk.murari-nidhi.com.np TRUST_PROXY=1 pm2 restart server --update-env
 ```
 
 After allowing the server to start, the proposed check was:
@@ -96,12 +98,12 @@ curl -fsS http://127.0.0.1:3000/api/config | node -p 'JSON.parse(require("node:f
 Expected output:
 
 ```text
-https://kiosk.murari-me.com.np/?kiosk=1
+https://kiosk.murari-nidhi.com.np/?kiosk=1
 ```
 
 **Neither that latest restart nor its check has a reported result yet.** Environment variables retained by PM2 can override values in Node's `--env-file`, which is why the last command sets the intended public origin explicitly for PM2.
 
-Next work is to obtain the actual `onboardingUrl`, ensure the root `.env` and effective PM2 environment agree, refresh `https://kiosk.murari-me.com.np/kiosk` to get a new QR, and verify the phone opens the HTTPS domain when scanning it. Persist the verified process configuration with `pm2 save`. Keep secrets stable. Phone upload, administrator login through the domain, WebSocket updates, and physical printing have not been verified in this session.
+Next work is to obtain the actual `onboardingUrl`, ensure the root `.env` and effective PM2 environment agree, refresh `https://kiosk.murari-nidhi.com.np/kiosk` to get a new QR, and verify the phone opens the HTTPS domain when scanning it. Persist the verified process configuration with `pm2 save`. Keep secrets stable. Phone upload, administrator login through the domain, WebSocket updates, and physical printing have not been verified in this session.
 
 ## Credential follow-up
 
