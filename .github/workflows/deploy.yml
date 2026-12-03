@@ -13,62 +13,29 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
+    runs-on: self-hosted
+    timeout-minutes: 15
+
     steps:
-      - name: Check out code
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      # SSH_KNOWN_HOSTS must contain the VPS host key verified through a trusted channel.
-      - name: Configure SSH
-        env:
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+      - name: Pull Latest Code
+        working-directory: /home/vps/kiosk
         run: |
-          set -euo pipefail
-          : "${SSH_PRIVATE_KEY:?Set the SSH_PRIVATE_KEY repository secret}"
-          : "${SSH_KNOWN_HOSTS:?Set the SSH_KNOWN_HOSTS repository secret}"
-          umask 077
-          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$RUNNER_TEMP/deploy_key"
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/deploy_known_hosts"
+          git checkout -- package-lock.json 2>/dev/null || true
+          git pull origin main
 
-      # The VPS needs a repository clone, its production .env, Git access, and Docker Compose.
-      - name: Update application on VPS
-        env:
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_USER: ${{ secrets.SSH_USER }}
-          SSH_PORT: ${{ vars.SSH_PORT || '22' }}
-          DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/school-kiosk' }}
+      - name: Install Dependencies & Build Frontend
+        working-directory: /home/vps/kiosk
         run: |
-          set -euo pipefail
-          : "${SSH_HOST:?Set the SSH_HOST repository secret}"
-          : "${SSH_USER:?Set the SSH_USER repository secret}"
-          printf -v remote_command 'bash -se -- %q' "$DEPLOY_PATH"
-          ssh -i "$RUNNER_TEMP/deploy_key" \
-            -p "$SSH_PORT" \
-            -o BatchMode=yes \
-            -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$RUNNER_TEMP/deploy_known_hosts" \
-            -o ConnectTimeout=15 \
-            -o ServerAliveInterval=30 \
-            -o ServerAliveCountMax=3 \
-            -- "$SSH_USER@$SSH_HOST" "$remote_command" <<'DEPLOY'
-          set -euo pipefail
-          cd -- "$1"
-          git diff --quiet
-          git diff --cached --quiet
-          git switch main
-          git pull --ff-only origin main
-          test -f .env
-          docker compose up -d --build --wait --wait-timeout 180 backend
-          DEPLOY
+          npm install
+          npm run build
 
-      - name: Remove SSH credentials
-        if: always()
-        run: rm -f -- "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/deploy_known_hosts"
+      - name: Restart PM2 Server
+        working-directory: /home/vps/kiosk
+        run: |
+          PUBLIC_ORIGIN=https://kiosk.murari-nidhi.com.np TRUST_PROXY=1 FRONTEND_DIST=/home/vps/kiosk/frontend/dist pm2 restart server --update-env
+          pm2 save
+
+      - name: Verify Health Check
+        run: |
+          sleep 3
+          curl -fsS http://127.0.0.1:3000/api/health
