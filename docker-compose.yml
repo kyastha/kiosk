@@ -8,6 +8,9 @@ services:
       HOST: 0.0.0.0
       PORT: 3000
       DATA_DIR: /var/lib/kiosk
+      FRONTEND_DIST: /app/frontend/dist
+      PUBLIC_ORIGIN: https://kiosk.murari-nidhi.com.np
+      TRUST_PROXY: 1
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
