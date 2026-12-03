@@ -1,4 +1,5 @@
 import { CircleAlert, LoaderCircle, Printer, Shield, WifiOff } from 'lucide-react';
+import { Navbar } from './navbar.jsx';
 
 export function Brand({ schoolName = 'School Print Kiosk' }) {
   return (
@@ -15,14 +16,7 @@ export function Brand({ schoolName = 'School Print Kiosk' }) {
 }
 
 export function Header({ schoolName, children }) {
-  return (
-    <header className="topbar">
-      <div className="topbar-inner">
-        <Brand schoolName={schoolName} />
-        {children}
-      </div>
-    </header>
-  );
+  return <Navbar schoolName={schoolName}>{children}</Navbar>;
 }
 
 export function Footer() {

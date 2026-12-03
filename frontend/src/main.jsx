@@ -4,6 +4,7 @@ import { Checkout } from './checkout.jsx';
 import { OrderStatus, Payment } from './payment.jsx';
 import { Loading, OfflineNotice } from './ui.jsx';
 import './styles.css';
+import './upgraded-ui.css';
 
 const Admin = lazy(() => import('./admin.jsx'));
 const Kiosk = lazy(() => import('./kiosk.jsx'));

@@ -55,18 +55,27 @@ function Welcome({ config }) {
         <p className="eyebrow">
           STUDENT &amp; STAFF PRINTING
         </p>
-        <h1 id="welcome">
-          Print from your phone.
-        </h1>
+        <h1 id="welcome">Print from<br className="welcome-break" /> your phone<span>.</span></h1>
         <p className="hero-caption">
           Upload your files, choose your settings and collect your pages at the school kiosk.
         </p>
         <div className="hero-meta">
-          <span>A4 · Black &amp; white</span>
+          <span><FileText size={14} aria-hidden="true" /> A4 · Black &amp; white</span>
           {config && <span>{money(config.pricePerPage)} per page</span>}
         </div>
+        <div className="welcome-steps">
+          <p>From upload to pickup</p>
+          <ol>
+            {[
+              ['Upload your documents', 'Add the files you need for class.'],
+              ['Preview & choose settings', 'Check your documents before printing.'],
+              ['Collect at the kiosk', 'Pick up your pages at school.'],
+            ].map(([title, description], index) => (
+              <li key={title}><span>{index + 1}</span><div><strong>{title}</strong><p>{description}</p></div></li>
+            ))}
+          </ol>
+        </div>
       </div>
-      <PrinterArtwork className="welcome-printer" />
     </section>
   );
 }
@@ -179,7 +188,7 @@ function UploadStep({ config, customerName, setName, online, cart, setCart, onCo
   }
 
   return (
-    <form className="card upload-card" onSubmit={submit}>
+    <form className="card upload-card" onSubmit={submit} aria-busy={!!busy}>
       <div className="section-heading">
         <span className="feature-icon">
           <Upload size={22} aria-hidden="true" />
@@ -204,6 +213,10 @@ function UploadStep({ config, customerName, setName, online, cart, setCart, onCo
           />
         </span>
       </label>
+      <div className="document-field-heading">
+        <span>Your documents</span>
+        <span aria-live="polite">{cart.length} / {maxDocuments} files</span>
+      </div>
       <input
         type="file"
         id="document-input"
@@ -230,9 +243,9 @@ function UploadStep({ config, customerName, setName, online, cart, setCart, onCo
         }}
       >
         <span className="drop-icon">
-          <FileText aria-hidden="true" />
+          <Upload aria-hidden="true" />
         </span>
-        <strong>{cart.length ? 'Add more files' : 'Choose files'}</strong>
+        <strong>{cart.length ? 'Add more files' : 'Choose files'} <span>or drag and drop</span></strong>
         <span>PDF, image, Office or TXT · Up to {config.maxFileMb} MB each</span>
       </button>
       {config.drive && (
@@ -698,7 +711,6 @@ export function Checkout({ online }) {
     <>
       <Header schoolName={config?.schoolName} />
       <main className="shell checkout" id="main" tabIndex={-1}>
-        {!settingsOpen && <Welcome config={config} />}
         <ErrorMessage message={error}>
           <button type="button" className="text-button" onClick={() => setAttempt((value) => value + 1)}>
             Try again <ChevronRight size={17} aria-hidden="true" />
@@ -708,6 +720,7 @@ export function Checkout({ online }) {
         {config &&
           (!settingsOpen ? (
             <div className="upload-layout">
+              <Welcome config={config} />
               <UploadStep
                 config={config}
                 customerName={customerName}
