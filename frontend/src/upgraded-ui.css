@@ -50,17 +50,27 @@ body {
 .notice-error { color: #b91c1c; border-color: #fecaca; background: #fef2f2; }
 .footer { font-size: 11px; color: #64748b; }
 
+/* Include the top spacing in the transform so the pill fully leaves the viewport. */
+.qp-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  margin-top: 4px;
+  padding-top: 20px;
+  transform: translateY(0);
+  transition: transform 240ms ease;
+}
+.qp-header-hidden { transform: translateY(-100%); }
+.qp-header:focus-within { transform: translateY(0); }
+
 /* Shared pill navigation from the upgraded UI, including its local dialogs. */
 .qp-navbar {
-  position: sticky;
-  top: 20px;
-  z-index: 40;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 20px;
   width: min(1168px, calc(100% - 32px));
-  margin: 24px auto 0;
+  margin: 0 auto;
   padding: 12px 18px 12px 22px;
   border: 1px solid #e2e8f0;
   border-radius: 50px;
@@ -73,9 +83,6 @@ body {
 .qp-brand-full, .qp-brand-short { font-size: 14px; font-weight: 700; letter-spacing: -.025em; line-height: 20px; }
 .qp-brand-short { display: none; }
 .qp-school-name { display: block; margin-top: 2px; font-size: 10px; line-height: 16px; color: #64748b; overflow-wrap: anywhere; }
-.qp-links { display: flex; align-items: center; justify-content: center; gap: 22px; }
-.qp-nav-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #475569; font-size: 13px; font-weight: 500; white-space: nowrap; }
-.qp-nav-link:hover { color: #000; }
 .qp-actions { display: flex; justify-content: end; align-items: center; gap: 8px; flex-wrap: wrap; }
 .qp-contact { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 1px solid #111; border-radius: 50px; background: #fff; color: #111; font-size: 13px; font-weight: 600; white-space: nowrap; transition: background-color 160ms ease, color 160ms ease; }
 .qp-contact:hover { background: #000; color: #fff; }
@@ -177,9 +184,7 @@ body {
 th { background: #f8fafc; color: #475569; }
 
 @media (max-width: 1100px) {
-  .qp-navbar { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 20px 8px; }
-  .qp-links { grid-column: 1 / -1; grid-row: 2; flex-wrap: wrap; gap: 4px 24px; }
-  .admin-nav { top: 170px; }
+  .qp-navbar { gap: 4px 12px; padding: 12px 20px 8px; }
 }
 @media (max-width: 1023px) {
   .checkout { padding-top: 48px; }
@@ -205,22 +210,20 @@ th { background: #f8fafc; color: #475569; }
   .admin-nav { position: static; }
 }
 @media (max-width: 480px) {
-  .qp-navbar { top: 12px; width: calc(100% - 24px); margin-top: 16px; padding: 12px 14px 8px; }
+  .qp-header { padding-top: 12px; }
+  .qp-navbar { width: calc(100% - 24px); padding: 12px 14px 8px; }
   .qp-brand { gap: 8px; }
   .qp-brand .brand-icon { width: 34px; height: 34px; border-radius: 10px; }
   .qp-brand-full, .qp-school-name { display: none; }
   .qp-brand-short { display: block; font-size: 13px; }
   .qp-contact { gap: 5px; padding: 0 12px; font-size: 11px; }
-  .qp-links { column-gap: 13px; }
-  .qp-nav-link { font-size: 11px; }
   .qp-actions > .button { padding: 8px; font-size: 11px; }
 }
 @media (max-width: 380px) {
   .qp-navbar:has(.qp-actions > .button) .qp-actions { grid-column: 1 / -1; justify-content: center; }
-  .qp-navbar:has(.qp-actions > .button) .qp-links { grid-row: 3; }
   .checkout .hero-copy { padding: 24px 20px; }
   .checkout .dropzone strong > span { display: block; margin-top: 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .qp-navbar *, .print-progress * { transition: none; }
+  .qp-header, .qp-navbar *, .print-progress * { transition: none; }
 }
