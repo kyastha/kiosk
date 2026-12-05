@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { api, dateTime, money } from './api.js';
+import { dateTime, money } from './api.js';
+import { adminApi as api } from './admin-api.js';
 import { ErrorMessage } from './ui.jsx';
 import './payment-receipt.css';
 

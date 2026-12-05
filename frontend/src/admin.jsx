@@ -11,14 +11,20 @@ import {
   LogOut,
   Printer,
   QrCode,
+  RefreshCw,
   Search,
   Settings2,
   ShieldCheck,
+  ExternalLink,
+  X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { api, dateTime, money, orderInfo, statusLabels, TEST_LABEL } from './api.js';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { dateTime, money, orderInfo, statusLabels, TEST_LABEL } from './api.js';
+import { adminApi as api, SESSION_EXPIRED } from './admin-api.js';
 import { Details, ErrorMessage, Header, Loading, Status } from './ui.jsx';
 import ReceiptReview from './receipt-review.jsx';
+import './admin.css';
 
 const tabs = [
   ['overview', 'Overview', Gauge],
@@ -28,8 +34,11 @@ const tabs = [
   ['printer', 'Printer', Printer],
   ['settings', 'Settings', Settings2],
   ['reports', 'Reports', BarChart3],
+  ['access', 'Kiosk access', QrCode],
 ];
 const jobFilters = [
+  'PENDING_PAYMENT',
+  'PAYMENT_FAILED',
   'QUEUED',
   'PROCESSING',
   'SUBMITTED_TO_PRINTER',
@@ -49,13 +58,17 @@ function useAdminQuery(path, online, interval = 0) {
     if (!online || !path) return;
     const controller = new AbortController();
     let timer;
+    setResult(current => current?.path === path
+      ? { ...current, pending: true, error: '' }
+      : { path, pending: true });
     async function load() {
       try {
         const data = await api(path, { signal: controller.signal });
-        setResult({ path, data });
+        if (controller.signal.aborted) return;
+        setResult({ path, data, updatedAt: new Date().toISOString(), pending: false });
       } catch (problem) {
-        if (problem.name === 'AbortError') return;
-        setResult({ path, error: problem.message });
+        if (controller.signal.aborted || problem.name === 'AbortError') return;
+        setResult(current => ({ ...current, path, error: problem.message, pending: false }));
         if (problem.status === 401) return;
       }
       if (interval && !controller.signal.aborted) timer = setTimeout(load, interval);
@@ -71,7 +84,8 @@ function useAdminQuery(path, online, interval = 0) {
   return {
     data: current?.data,
     error: current?.error,
-    pending: online && !!path && !current,
+    pending: online && !!path && (!current || current.pending),
+    updatedAt: current?.updatedAt,
     refresh: () => setRevision((value) => value + 1),
   };
 }
@@ -97,7 +111,7 @@ function AdminState({ query }) {
           Try again
         </button>
       </ErrorMessage>
-      {query.pending && <Loading>Loading dashboard data…</Loading>}
+      {query.pending && !query.data && <Loading>Loading admin data…</Loading>}
     </>
   );
 }
@@ -105,9 +119,9 @@ function AdminState({ query }) {
 function StatGrid({ values }) {
   return (
     <div className="stats-grid">
-      {values.map(([label, value]) => (
+      {values.map(([label, value, Icon]) => (
         <div className="card stat-card" key={label}>
-          <span>{label}</span>
+          <span>{Icon && <Icon size={16} aria-hidden="true" />}{label}</span>
           <strong>{value ?? '—'}</strong>
         </div>
       ))}
@@ -115,12 +129,23 @@ function StatGrid({ values }) {
   );
 }
 
-function Overview({ online }) {
+function LiveRefresh({ query, online }) {
+  return <div className="admin-live-refresh">
+    <span>{!online ? 'Offline · updates paused' : query.error ? 'Updates interrupted' : query.updatedAt ? 'Updated ' + dateTime(query.updatedAt) : 'Connecting…'}</span>
+    <button className="button secondary" type="button" disabled={!online || query.pending} onClick={query.refresh}>
+      <RefreshCw size={15} aria-hidden="true" /> Refresh
+    </button>
+  </div>;
+}
+
+function Overview({ online, navigate }) {
   const query = useAdminQuery('/api/admin/overview', online, 5000);
   const stats = query.data;
   return (
     <>
-      <AdminPageTitle title="Overview" text="Monitor the school print kiosk." />
+      <AdminPageTitle title="Overview" text="Monitor orders, payments and the print queue.">
+        <LiveRefresh query={query} online={online} />
+      </AdminPageTitle>
       <div className="notice notice-warning">
         <strong>{TEST_LABEL}</strong>
       </div>
@@ -129,10 +154,18 @@ function Overview({ online }) {
         <>
           <StatGrid
             values={[
-              ['Total orders', stats.totalOrders],
-              ['Successful test payments', stats.testPaid],
-              ['Failed test payments', stats.failedPayments],
-              ['Test transaction total', money(stats.testAmount)],
+              ['Total orders', stats.totalOrders, ClipboardList],
+              ['Successful test payments', stats.testPaid, CreditCard],
+              ['Failed test payments', stats.failedPayments, Activity],
+              ['Test transaction total', money(stats.testAmount), BarChart3],
+            ]}
+          />
+          <div className="admin-section-heading">
+            <div><h2>Print queue</h2><p className="muted">Queue and printer status update every 5 seconds.</p></div>
+            <button className="text-button" type="button" onClick={() => navigate('jobs')}>View print jobs <ListOrdered size={16} /></button>
+          </div>
+          <StatGrid
+            values={[
               ['Pending print jobs', stats.pendingJobs],
               ['Completed print jobs', stats.completedJobs],
               ['Output unconfirmed', stats.unconfirmedJobs],
@@ -150,6 +183,7 @@ function Overview({ online }) {
               </div>
             </div>
             <PrinterSummary printer={stats.printer} />
+            <button className="text-button" type="button" onClick={() => navigate('printer')}>Manage printer <Printer size={16} /></button>
           </section>
         </>
       )}
@@ -181,7 +215,7 @@ function DateFilters({ from, to, update }) {
     <>
       <label className="field">
         <span>From date</span>
-        <input type="date" value={from} onChange={(event) => update('from', event.target.value)} />
+        <input type="date" value={from} max={to || undefined} onChange={(event) => update('from', event.target.value)} />
       </label>
       <label className="field">
         <span>To date</span>
@@ -238,6 +272,10 @@ function OrderTable({ orders, onOrder, mode }) {
   );
 }
 
+function readable(value) {
+  return String(value || '').replaceAll('_', ' ').toLowerCase().replace(/^./, letter => letter.toUpperCase());
+}
+
 function RecordHistory({ order }) {
   return (
     <>
@@ -254,6 +292,8 @@ function RecordHistory({ order }) {
                 {dateTime(attempt.createdAt || attempt.startedAt)}
                 {attempt.cupsId ? ' · CUPS ' + attempt.cupsId : ''}
               </small>
+              {attempt.queue && <small>Queue: {attempt.queue}</small>}
+              {attempt.updatedAt && <small>Last updated: {dateTime(attempt.updatedAt)}</small>}
               {attempt.error && <p>{attempt.error}</p>}
             </li>
           ))}
@@ -261,16 +301,24 @@ function RecordHistory({ order }) {
       ) : (
         <p className="muted">No attempts recorded.</p>
       )}
-      <h3>Activity</h3>
+      <h3>Audit logs</h3>
+      <p className="muted">Latest activity first, up to 100 events.</p>
       {order.events?.length ? (
-        <ul className="record-list">
+        <ol className="record-list admin-timeline">
           {order.events.map((event, index) => (
             <li key={event.id || index}>
-              <strong>{event.action || event.type}</strong>
+              <strong>{readable(event.action || event.type)}</strong>
               <small>{dateTime(event.createdAt || event.timestamp)}</small>
+              {event.actor && <small>By {event.actor}</small>}
+              {event.detail && Object.keys(event.detail).length > 0 && (
+                <details className="admin-event-detail">
+                  <summary>Event details</summary>
+                  <pre>{JSON.stringify(event.detail, null, 2)}</pre>
+                </details>
+              )}
             </li>
           ))}
-        </ul>
+        </ol>
       ) : (
         <p className="muted">No activity recorded.</p>
       )}
@@ -278,8 +326,39 @@ function RecordHistory({ order }) {
   );
 }
 
+function OrderModal({ close, busy, children }) {
+  const dialog = useRef(null);
+  useEffect(() => {
+    const previousFocus = document.activeElement;
+    const element = dialog.current;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    element.showModal();
+    return () => {
+      element.close();
+      document.body.style.overflow = previousOverflow;
+      if (previousFocus?.isConnected) previousFocus.focus();
+    };
+  }, []);
+  return createPortal(
+    <dialog ref={dialog} className="admin-modal" aria-labelledby="admin-order-title" aria-describedby="admin-order-id"
+      onCancel={event => { event.preventDefault(); if (!busy) close(); }}
+      onClick={event => {
+        if (event.target !== event.currentTarget || busy) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) close();
+      }}>
+      <div className="admin-modal-heading">
+        <div><p className="eyebrow">ORDER RECORD</p><h2 id="admin-order-title">Order details</h2></div>
+        <button className="button secondary" type="button" aria-label="Close order details" autoFocus onClick={close} disabled={busy}><X size={18} /></button>
+      </div>
+      {children}
+    </dialog>, document.body,
+  );
+}
+
 function OrderDetail({ id, online, close, changed }) {
-  const query = useAdminQuery('/api/admin/orders/' + encodeURIComponent(id), online);
+  const query = useAdminQuery('/api/admin/orders/' + encodeURIComponent(id), online, 5000);
   const order = query.data?.order || query.data;
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -288,7 +367,7 @@ function OrderDetail({ id, online, close, changed }) {
   const canRetry =
     order?.paymentStatus === 'TEST_PAID' &&
     ['FAILED', 'RETRY_PENDING'].includes(order.printStatus) &&
-    (order.retrySafe === true || order.retrySafe === 1);
+    order.retrySafe === true;
   const canCancel =
     order?.paymentStatus === 'TEST_PAID' && ['QUEUED', 'RETRY_PENDING'].includes(order.printStatus);
 
@@ -303,6 +382,7 @@ function OrderDetail({ id, online, close, changed }) {
       changed();
     } catch (problem) {
       setError(problem.message);
+      query.refresh();
     } finally {
       setBusy('');
       setConfirm('');
@@ -310,18 +390,27 @@ function OrderDetail({ id, online, close, changed }) {
   }
 
   return (
-    <section className="card panel admin-detail" aria-label="Order details">
-      <button type="button" className="text-button" onClick={close}>
-        <ArrowLeft size={16} aria-hidden="true" /> Back to order list
-      </button>
-      <h2>Order details</h2>
-      <p className="muted break-word">{id}</p>
+    <OrderModal close={close} busy={!!busy}>
+      <p id="admin-order-id" className="muted break-word admin-order-id">{id}</p>
       <AdminState query={query} />
       {order && (
         <>
+          <div className="admin-detail-columns">
+          <section aria-label="Print settings snapshot">
+          <h3>Print settings snapshot</h3>
+          <p className="muted">Settings and prices saved when this order was created.</p>
+          <Details rows={orderInfo(order)} />
+          {order.items?.length > 0 && <ul className="record-list" aria-label="Order documents">
+            {order.items.map((item, index) => <li key={item.documentId || index}>
+              <strong>{item.fileName || 'Document ' + (index + 1)}</strong>
+              <small>Pages: {item.pageRanges || 'All pages'} · {item.printablePages} selected</small>
+            </li>)}
+          </ul>}
+          </section>
+          <section aria-label="Payment and print status">
+          <h3>Payment &amp; printing</h3>
           <Details
             rows={[
-              ...orderInfo(order),
               ['Created', dateTime(order.createdAt)],
               ['Test payment reference', order.paymentReference],
               [
@@ -333,11 +422,16 @@ function OrderDetail({ id, online, close, changed }) {
               ['Test transaction amount', money(order.total)],
             ]}
           />
+          </section>
+          </div>
           {order.printStatus === 'FAILED' && !canRetry && (
             <p className="muted">
               This attempt requires printer reconciliation before a retry can be released.
             </p>
           )}
+          {['PROCESSING', 'SUBMITTED_TO_PRINTER', 'COMPLETION_UNCONFIRMED'].includes(order.printStatus) && <p className="notice notice-warning">
+            Check the printer before taking further action. A submitted or uncertain job cannot be retried here.
+          </p>}
           <ReceiptReview key={order.id} order={order} online={online} onApproved={() => { query.refresh(); changed(); }} />
           <ErrorMessage message={error} />
           {message && (
@@ -380,10 +474,10 @@ function OrderDetail({ id, online, close, changed }) {
                 <button
                   className="button primary"
                   type="button"
-                  disabled={!!busy || !online}
+                  disabled={!!busy || !online || (confirm === 'retry' ? !canRetry : !canCancel)}
                   onClick={() => act(confirm)}
                 >
-                  Confirm {confirm}
+                  {busy ? 'Working…' : 'Confirm ' + confirm}
                 </button>
                 <button
                   className="button secondary"
@@ -399,7 +493,7 @@ function OrderDetail({ id, online, close, changed }) {
           <RecordHistory order={order} />
         </>
       )}
-    </section>
+    </OrderModal>
   );
 }
 
@@ -414,13 +508,17 @@ function Orders({ mode, online }) {
   const [filters, setFilters] = useState(initial);
   const [search, setSearch] = useState(initial);
   const [page, setPage] = useState(0);
+  const [limit, setLimit] = useState(pageSize);
   const [id, setId] = useState('');
   const dateQuery = new URLSearchParams(Object.entries(search).filter(([, value]) => value !== ''));
   const params = new URLSearchParams(dateQuery);
-  params.set('limit', pageSize);
-  params.set('offset', page * pageSize);
+  params.set('limit', limit);
+  params.set('offset', page * limit);
   const query = useAdminQuery('/api/admin/orders?' + params.toString(), online, mode === 'jobs' ? 5000 : 0);
   const { orders = [], total = 0 } = query.data || {};
+  useEffect(() => {
+    if (query.data && page > 0 && page * limit >= total) setPage(Math.max(0, Math.ceil(total / limit) - 1));
+  }, [query.data, page, limit, total]);
   const titles = {
     orders: ['Orders', 'Find orders by customer, order ID or date.'],
     payments: ['Test payments', 'Review simulated transactions and their references.'],
@@ -443,9 +541,6 @@ function Orders({ mode, online }) {
       <div className="notice notice-warning">
         <strong>{TEST_LABEL}</strong>
       </div>
-      {id ? (
-        <OrderDetail id={id} online={online} close={() => setId('')} changed={query.refresh} />
-      ) : (
         <>
           <form
             className="card panel filters"
@@ -469,7 +564,6 @@ function Orders({ mode, online }) {
               </span>
             </label>
             <DateFilters {...filters} update={update} />
-            {mode !== 'jobs' && (
               <label className="field">
                 <span>Payment status</span>
                 <select
@@ -484,15 +578,13 @@ function Orders({ mode, online }) {
                   ))}
                 </select>
               </label>
-            )}
-            {mode !== 'payments' && (
               <label className="field">
                 <span>Print status</span>
                 <select
                   value={filters.printStatus}
                   onChange={(event) => update('printStatus', event.target.value)}
                 >
-                  {mode !== 'jobs' && <option value="">All statuses</option>}
+                  <option value="">All statuses</option>
                   {jobFilters.map((status) => (
                     <option value={status} key={status}>
                       {statusLabels[status]}
@@ -500,24 +592,33 @@ function Orders({ mode, online }) {
                   ))}
                 </select>
               </label>
-            )}
-            <button className="button primary" type="submit" disabled={!online}>
+            <button className="button primary" type="submit" disabled={!online || query.pending}>
               Apply filters
             </button>
+            <button className="button secondary" type="button" disabled={!online} onClick={() => {
+              const cleared = { q: '', from: '', to: '', paymentStatus: '', printStatus: '' };
+              setFilters(cleared); setSearch(cleared); setPage(0); query.refresh();
+            }}>Clear filters</button>
           </form>
           <AdminState query={query} />
           {query.data && (
             <section className="card table-card">
+              <div className="admin-table-heading"><h2>{total} {total === 1 ? 'order' : 'orders'}</h2>
+                <button className="text-button" type="button" onClick={query.refresh} disabled={!online || query.pending}><RefreshCw size={15} /> Refresh orders</button>
+              </div>
               <OrderTable orders={orders} onOrder={setId} mode={mode} />
               <div className="pagination">
                 <span>
-                  {total ? page * pageSize + 1 : 0}–{page * pageSize + orders.length} of {total}
+                  {total ? page * limit + 1 : 0}–{page * limit + orders.length} of {total}
                 </span>
                 <div className="inline-actions">
+                  <label className="admin-page-size">Rows per page <select value={limit} onChange={event => { setLimit(Number(event.target.value)); setPage(0); }}>
+                    {[10, 25, 50, 100].map(size => <option key={size} value={size}>{size}</option>)}
+                  </select></label>
                   <button
                     className="button secondary"
                     type="button"
-                    disabled={page === 0}
+                    disabled={page === 0 || !online || query.pending}
                     onClick={() => setPage(page - 1)}
                   >
                     Previous
@@ -525,7 +626,7 @@ function Orders({ mode, online }) {
                   <button
                     className="button secondary"
                     type="button"
-                    disabled={(page + 1) * pageSize >= total}
+                    disabled={(page + 1) * limit >= total || !online || query.pending}
                     onClick={() => setPage(page + 1)}
                   >
                     Next
@@ -535,7 +636,7 @@ function Orders({ mode, online }) {
             </section>
           )}
         </>
-      )}
+      {id && <OrderDetail key={id} id={id} online={online} close={() => setId('')} changed={query.refresh} />}
     </>
   );
 }
@@ -573,7 +674,8 @@ function PrinterForm({ printer, online, changed }) {
       >
         <label className="field">
           <span>CUPS queue name</span>
-          <input value={queue} onChange={(event) => setQueue(event.target.value)} required maxLength={100} />
+          <input value={queue} onChange={(event) => setQueue(event.target.value)} required maxLength={127}
+            pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, underscores, dots or hyphens." disabled={!online || busy} />
         </label>
         <div className="inline-actions">
           <button className="button primary" type="submit" disabled={!online || busy || !queue.trim()}>
@@ -582,13 +684,14 @@ function PrinterForm({ printer, online, changed }) {
           <button
             className="button secondary"
             type="button"
-            disabled={!online || busy || !printer?.queue}
+            disabled={!online || busy || !printer?.queue || queue.trim() !== printer.queue}
             onClick={() => run('/api/admin/printer/test', 'POST', {}, 'Test page queued.')}
           >
             Queue test page
           </button>
         </div>
       </form>
+      {queue.trim() !== (printer?.queue || '') && <p className="muted">Save this queue before sending a test page.</p>}
       <ErrorMessage message={error} />
       {message && (
         <p className="notice notice-success" role="status">
@@ -600,11 +703,13 @@ function PrinterForm({ printer, online, changed }) {
 }
 
 function PrinterPage({ online }) {
-  const query = useAdminQuery('/api/admin/overview', online, 5000);
-  const printer = query.data?.printer;
+  const query = useAdminQuery('/api/admin/printer', online, 5000);
+  const printer = query.data;
   return (
     <>
-      <AdminPageTitle title="Printer" text="Check the CUPS connection and queue." />
+      <AdminPageTitle title="Printer" text="Check the CUPS connection and queue.">
+        <LiveRefresh query={query} online={online} />
+      </AdminPageTitle>
       <AdminState query={query} />
       {query.data && (
         <div className="admin-columns">
@@ -628,35 +733,68 @@ function PrinterPage({ online }) {
           <PrinterForm printer={printer} online={online} changed={query.refresh} />
         </div>
       )}
-      <section className="card panel qr-admin">
+      <AccessCard online={online} />
+    </>
+  );
+}
+
+function AccessCard({ online, onboardingUrl }) {
+  const [qrFailed, setQrFailed] = useState(false);
+  const [qrRevision, setQrRevision] = useState(0);
+  return <section className="card panel qr-admin">
         <div>
           <span className="feature-icon">
             <QrCode />
           </span>
           <h2>Permanent kiosk QR</h2>
           <p className="muted">Open the display on the kiosk monitor or place a printed code next to the printer.</p>
-          <a className="button primary" href="/kiosk" target="_blank" rel="noopener">
+          <div className="inline-actions admin-access-actions">
+          <a className="button primary" href="/kiosk" target="_blank" rel="noopener noreferrer">
             <QrCode size={18} /> Open kiosk display
           </a>
           <a className="button secondary" href="/api/kiosk/qr" download="school-print-kiosk.png">
             <Download size={18} /> Download access QR
           </a>
+          </div>
+          {onboardingUrl && <p className="admin-access-url">QR destination: <a href={onboardingUrl} target="_blank" rel="noopener noreferrer">{onboardingUrl}</a></p>}
         </div>
-        <img src="/api/kiosk/qr" width="180" height="180" alt="Permanent kiosk access QR" />
-      </section>
-    </>
-  );
+        <div className="admin-qr-preview">
+          {qrFailed ? <div className="admin-qr-error" role="alert">
+            <p>Could not load the access QR.</p>
+            <button className="button secondary" type="button" disabled={!online} onClick={() => { setQrFailed(false); setQrRevision(value => value + 1); }}>Reload QR</button>
+          </div> : <img src={'/api/kiosk/qr?v=' + qrRevision} width="200" height="200" alt="Permanent kiosk access QR" onError={() => setQrFailed(true)} />}
+        </div>
+      </section>;
 }
 
-function SettingsForm({ config, online, changed }) {
-  const [settings, setSettings] = useState(() => ({
+function AccessPage({ online, config }) {
+  return <>
+    <AdminPageTitle title="Kiosk access" text="Share the access QR and open the public displays." />
+    <AccessCard online={online} onboardingUrl={config?.onboardingUrl} />
+    <section className="card panel">
+      <h2>Display shortcuts</h2>
+      <p className="muted">Open each display on its designated monitor.</p>
+      <div className="admin-display-links">
+        <a href="/kiosk" target="_blank" rel="noopener noreferrer"><QrCode size={22} /><span><strong>Kiosk display</strong><small>Access QR, payment QR and customer instructions</small></span><ExternalLink size={16} /></a>
+        <a href="/printer" target="_blank" rel="noopener noreferrer"><Printer size={22} /><span><strong>Printer display</strong><small>Full-screen print progress and printer status</small></span><ExternalLink size={16} /></a>
+      </div>
+    </section>
+  </>;
+}
+
+function settingsDraft(config) {
+  return {
     schoolName: config.schoolName,
     pricePerPage: (config.pricePerPage / 100).toFixed(2),
     maxCopies: config.maxCopies,
     maxFileMb: config.maxFileMb,
     maxPages: config.maxPages,
     retentionHours: config.retentionHours,
-  }));
+  };
+}
+
+function SettingsForm({ config, online, changed }) {
+  const [settings, setSettings] = useState(() => settingsDraft(config));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
@@ -671,17 +809,23 @@ function SettingsForm({ config, online, changed }) {
     setBusy(true);
     setError('');
     try {
-      await api('/api/admin/settings', {
+      const price = String(settings.pricePerPage).trim();
+      if (!/^\d+(?:\.\d{1,2})?$/.test(price)) throw new Error('Enter a price with no more than two decimal places.');
+      const [rupees, fraction = ''] = price.split('.');
+      const paisa = Number(rupees) * 100 + Number(fraction.padEnd(2, '0'));
+      if (!Number.isSafeInteger(paisa) || paisa < 1 || paisa > 100000) throw new Error('Price per page must be between NPR 0.01 and NPR 1,000.');
+      const result = await api('/api/admin/settings', {
         method: 'PATCH',
         body: {
           schoolName: settings.schoolName.trim(),
-          pricePerPage: Math.round(Number(settings.pricePerPage) * 100),
+          pricePerPage: paisa,
           maxCopies: Number(settings.maxCopies),
           maxFileMb: Number(settings.maxFileMb),
           maxPages: Number(settings.maxPages),
           retentionHours: Number(settings.retentionHours),
         },
       });
+      setSettings(settingsDraft(result));
       setSaved(true);
       changed();
     } catch (problem) {
@@ -699,6 +843,7 @@ function SettingsForm({ config, online, changed }) {
           value={settings.schoolName}
           maxLength={120}
           required
+          disabled={busy || !online}
           onChange={(event) => update('schoolName', event.target.value)}
         />
       </label>
@@ -718,6 +863,7 @@ function SettingsForm({ config, online, changed }) {
               max={max}
               step={step}
               required
+              disabled={busy || !online}
               value={settings[key]}
               onChange={(event) => update(key, event.target.value)}
             />
@@ -731,9 +877,12 @@ function SettingsForm({ config, online, changed }) {
           Settings saved.
         </p>
       )}
+      <div className="inline-actions">
       <button type="submit" className="button primary" disabled={busy || !online}>
         {busy ? 'Saving…' : 'Save settings'}
       </button>
+      <button type="button" className="button secondary" disabled={busy || !online} onClick={() => { setSettings(settingsDraft(config)); setSaved(false); setError(''); }}>Reset changes</button>
+      </div>
     </form>
   );
 }
@@ -823,7 +972,9 @@ function Reports({ online }) {
         <button className="button primary" type="submit" disabled={!online}>
           <CalendarDays size={18} /> Apply dates
         </button>
+        <button className="button secondary" type="button" disabled={!online} onClick={() => { setFilters({ from: '', to: '' }); setSearch(''); query.refresh(); }}>Clear dates</button>
       </form>
+      <p className="muted admin-report-note">Pages, copies and test amounts count test-paid orders. Dates use Asia/Kathmandu; CSV exports contain the matching order rows.</p>
       <AdminState query={query} />
       {report && (
         <>
