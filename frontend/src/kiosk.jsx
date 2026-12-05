@@ -60,6 +60,14 @@ function Workflow({ phase, activity }) {
   const selected = selection ?? current;
   const [, detail] = steps[selected];
   const count = activity?.fileCount;
+  const track = useRef(null);
+
+  useEffect(() => {
+    const container = track.current;
+    const active = container.querySelector('[aria-current="step"]');
+    container.scrollLeft += active.getBoundingClientRect().left - container.getBoundingClientRect().left
+      - (container.clientWidth - active.offsetWidth) / 2;
+  }, [current]);
 
   return (
     <section className="kiosk-workflow" aria-labelledby="workflow-title">
@@ -67,23 +75,31 @@ function Workflow({ phase, activity }) {
         <h2 id="workflow-title">Print workflow</h2>
         <span>Step {current + 1} of {steps.length}</span>
       </div>
-      <ol className="kiosk-workflow-steps" aria-label="Print workflow">
-        {steps.map(([name], index) => (
-          <li key={name} data-state={index === current ? 'active' : index < current ? 'complete' : 'upcoming'}>
-            <button
-              type="button"
-              aria-label={name}
-              aria-current={index === current ? 'step' : undefined}
-              aria-pressed={selected === index}
-              aria-controls="workflow-detail"
-              onClick={() => setSelection(index)}
-            >
-              <span className="kiosk-workflow-number" aria-hidden="true">{index + 1}</span>
-              <span>{name}</span>
-            </button>
-          </li>
-        ))}
-      </ol>
+      <div className="kiosk-workflow-track" ref={track}>
+        <ol className="kiosk-workflow-steps" aria-label="Print workflow">
+          {steps.map(([name], index) => (
+            <li key={name} data-state={index === current ? 'active' : index < current ? 'complete' : 'upcoming'}>
+              <button
+                type="button"
+                aria-label={name}
+                aria-describedby={`workflow-step-status-${index}`}
+                aria-current={index === current ? 'step' : undefined}
+                aria-pressed={selected === index}
+                aria-controls="workflow-detail"
+                onClick={() => setSelection(index)}
+              >
+                <span className="kiosk-workflow-number" aria-hidden="true">
+                  {index < current ? <Check size={18} strokeWidth={3} /> : index + 1}
+                </span>
+                <span className="kiosk-workflow-label">{name}</span>
+                <span className="kiosk-workflow-state" id={`workflow-step-status-${index}`}>
+                  {index < current ? 'Completed' : index === current ? 'In progress' : 'Upcoming'}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      </div>
       <div id="workflow-detail" className="kiosk-workflow-detail" role="region" aria-label="Step details">
         <p>{detail}</p>
         {selected === 1 && count > 0 && phase !== 'idle' && (

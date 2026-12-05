@@ -229,53 +229,72 @@
 .kiosk-payment-card .kiosk-qr-frame { width: min(calc(100% - 80px), 340px, 40vh); }
 .kiosk-test-payment-label { max-width: calc(100% - 36px); color: var(--kiosk-muted); font-size: .75rem; font-weight: 750; }
 .kiosk-workflow {
-  margin-top: 14px;
-  padding: 16px;
-  border: 1px solid var(--kiosk-line);
-  border-radius: 17px;
-  background: #fff;
-  box-shadow: 0 4px 16px #2548aa04;
-  font-family: 'Segoe UI', Arial, sans-serif;
+  margin-top: 22px;
 }
 .kiosk-workflow-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.kiosk-workflow-heading h2 { font-size: 1.0625rem; font-weight: 700; letter-spacing: -.015em; }
-.kiosk-workflow-heading > span { color: var(--kiosk-muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.kiosk-workflow-heading h2 { font-size: .8125rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.kiosk-workflow-heading > span { color: var(--kiosk-blue); font-size: .75rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kiosk-workflow-track { margin-top: 12px; padding: 8px 2px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #bbc8e5 transparent; }
 .kiosk-workflow-steps {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  min-width: 480px;
   list-style: none;
   padding: 0;
-  margin: 14px 0 0;
+  margin: 0;
 }
-.kiosk-workflow-steps li { min-width: 0; }
+.kiosk-workflow-steps li { position: relative; min-width: 0; }
+.kiosk-workflow-steps li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 17px;
+  left: calc(50% + 23px);
+  width: calc(100% - 46px);
+  height: 2px;
+  border-radius: 2px;
+  background: var(--kiosk-line);
+}
+.kiosk-workflow-steps li[data-state='complete']::after { background: #059669; }
 .kiosk-workflow-steps button {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  gap: 9px;
+  display: flex;
+  flex-direction: column;
   align-items: center;
+  gap: 8px;
   width: 100%;
-  height: 100%;
-  min-height: 50px;
-  padding: 9px 10px;
-  color: #4e5c72;
-  border: 1px solid #e1e6f0;
-  border-radius: 10px;
-  background: #f8faff;
-  font-size: 1rem;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--kiosk-muted);
+  background: transparent;
+  font-size: .75rem;
   font-weight: 600;
   line-height: 1.3;
-  letter-spacing: 0;
-  text-align: left;
+  text-align: center;
 }
-.kiosk-workflow-number { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: #526078; background: #e9edf6; font-size: .875rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.kiosk-workflow-steps [data-state='complete'] button { color: #2448bd; background: #f2f5ff; border-color: #d8e2ff; }
-.kiosk-workflow-steps [data-state='complete'] .kiosk-workflow-number { color: #2448bd; background: #e2eaff; }
-.kiosk-workflow-steps button:not([aria-current]):hover,
-.kiosk-workflow-steps button:not([aria-current])[aria-pressed='true'] { border-color: #9bb2ff; background: #eef3ff; }
-.kiosk-workflow-steps [data-state='active'] button { color: #fff; background: var(--kiosk-blue); border-color: var(--kiosk-blue); font-weight: 700; box-shadow: 0 3px 10px #164dff20; }
-.kiosk-workflow-steps [data-state='active'] .kiosk-workflow-number { color: #fff; background: #ffffff26; }
-.kiosk-workflow-detail { min-height: 38px; margin-top: 12px; color: var(--kiosk-muted); font-size: .875rem; }
+.kiosk-workflow-number {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 2px solid var(--kiosk-line);
+  border-radius: 50%;
+  color: var(--kiosk-muted);
+  background: #f7f8fd;
+  font-size: .8125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+.kiosk-workflow-label { white-space: nowrap; }
+.kiosk-workflow-state { margin-top: -5px; color: var(--kiosk-muted); font-size: .625rem; font-weight: 400; white-space: nowrap; }
+.kiosk-workflow-steps [data-state='complete'] .kiosk-workflow-number { color: #fff; border-color: #047857; background: #047857; }
+.kiosk-workflow-steps [data-state='complete'] .kiosk-workflow-state { color: #047857; }
+.kiosk-workflow-steps button:not([aria-current]):hover .kiosk-workflow-number,
+.kiosk-workflow-steps button:not([aria-current])[aria-pressed='true'] .kiosk-workflow-number { box-shadow: 0 0 0 4px #164dff16; border-color: var(--kiosk-blue); }
+.kiosk-workflow-steps [data-state='active'] button { color: var(--kiosk-blue); font-weight: 700; }
+.kiosk-workflow-steps [data-state='active'] .kiosk-workflow-number { color: #fff; border-color: var(--kiosk-blue); background: var(--kiosk-blue); box-shadow: 0 0 0 5px #164dff16; }
+.kiosk-workflow-steps [data-state='active'] .kiosk-workflow-state { color: var(--kiosk-blue); font-weight: 600; }
+.kiosk-workflow-detail { min-height: 44px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--kiosk-line); color: var(--kiosk-muted); font-size: .8125rem; }
 .kiosk-workflow-detail p { line-height: 1.4; }
 .kiosk-workflow-detail small { display: block; margin-top: 3px; font-size: .8125rem; }
 .kiosk-printing-status { display: flex; align-items: center; gap: 10px; margin-top: 9px; padding: 8px 11px; border: 1px solid #c5d2f7; border-radius: 13px; background: #f0f4ff; }
@@ -312,7 +331,6 @@
   .kiosk-payment-card .kiosk-qr-frame { width: min(calc(100% - 60px), 260px); }
   .kiosk-foot { align-items: flex-start; flex-direction: column; gap: 8px; }
   .kiosk-controls { justify-content: space-between; flex-wrap: wrap; width: 100%; gap: 10px; }
-  .kiosk-workflow-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-height: 740px) and (min-width: 731px) {
   .kiosk-display { padding-block: 10px; gap: 10px; }
@@ -320,7 +338,9 @@
   .kiosk-lede { font-size: 1.05rem; margin-top: 10px; }
   .kiosk-artwork-wrap { height: 95px; }
   .kiosk-status { margin-top: 5px; padding-block: 8px; min-height: 65px; }
-  .kiosk-workflow { margin-top: 10px; padding: 14px; }
-  .kiosk-workflow-steps { margin-top: 10px; }
+  .kiosk-workflow { margin-top: 16px; }
 }
-@media (prefers-reduced-motion: reduce) { .kiosk-status-inner { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .kiosk-status-inner { animation: none; }
+  .kiosk-workflow-number { transition: none; }
+}

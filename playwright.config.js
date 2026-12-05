@@ -7,7 +7,7 @@ const chromium = { browserName: 'chromium', channel: process.env.KIOSK_PLAYWRIGH
 
 export default defineConfig({
   testDir: './tests',
-  testMatch: ['browser.spec.js', 'kiosk.spec.js'],
+  testMatch: ['browser.spec.js', 'kiosk.spec.js', 'admin.spec.js'],
   workers: 1,
   timeout: 60000,
   expect: { timeout: 15000 },

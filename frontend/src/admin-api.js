@@ -7,7 +7,7 @@ export async function adminApi(path, options) {
   try {
     return await api(path, options);
   } catch (error) {
-    if (error.status === 401 && path !== '/api/admin/login') {
+    if (error.status === 401 && path !== '/api/admin/login' && !options?.signal?.aborted) {
       window.dispatchEvent(new Event(SESSION_EXPIRED));
     }
     throw error;

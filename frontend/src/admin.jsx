@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { dateTime, money, orderInfo, statusLabels, TEST_LABEL } from './api.js';
+import { api as sessionApi, dateTime, money, orderInfo, statusLabels, TEST_LABEL } from './api.js';
 import { adminApi as api, SESSION_EXPIRED } from './admin-api.js';
 import { Details, ErrorMessage, Header, Loading, Status } from './ui.jsx';
 import ReceiptReview from './receipt-review.jsx';
@@ -342,6 +342,15 @@ function OrderModal({ close, busy, children }) {
   }, []);
   return createPortal(
     <dialog ref={dialog} className="admin-modal" aria-labelledby="admin-order-title" aria-describedby="admin-order-id"
+      onKeyDown={event => {
+        if (event.key !== 'Tab') return;
+        const elements = [...event.currentTarget.querySelectorAll('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])')]
+          .filter(element => element.getClientRects().length > 0);
+        const first = elements[0];
+        const last = elements.at(-1);
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+      }}
       onCancel={event => { event.preventDefault(); if (!busy) close(); }}
       onClick={event => {
         if (event.target !== event.currentTarget || busy) return;
@@ -994,7 +1003,7 @@ function Reports({ online }) {
   );
 }
 
-function Login({ online, onLogin }) {
+function Login({ online, onLogin, notice }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1004,8 +1013,9 @@ function Login({ online, onLogin }) {
     setBusy(true);
     setError('');
     try {
-      await api('/api/admin/login', { method: 'POST', body: { username: username.trim(), password } });
-      onLogin();
+      const account = await api('/api/admin/login', { method: 'POST', body: { username: username.trim(), password } });
+      setPassword('');
+      onLogin(account);
     } catch (problem) {
       setError(problem.message);
     } finally {
@@ -1021,6 +1031,7 @@ function Login({ online, onLogin }) {
         <p className="eyebrow">STAFF ACCESS</p>
         <h1>Administrator sign in</h1>
         <p className="muted">Use your school kiosk admin account.</p>
+        {notice && <p className="notice notice-warning" role="status">{notice}</p>}
         <label className="field">
           <span>Username</span>
           <input
@@ -1028,6 +1039,8 @@ function Login({ online, onLogin }) {
             onChange={(event) => setUsername(event.target.value)}
             autoComplete="username"
             required
+            maxLength={64}
+            disabled={busy || !online}
           />
         </label>
         <label className="field">
@@ -1038,6 +1051,8 @@ function Login({ online, onLogin }) {
             onChange={(event) => setPassword(event.target.value)}
             autoComplete="current-password"
             required
+            maxLength={256}
+            disabled={busy || !online}
           />
         </label>
         <ErrorMessage message={error} />
@@ -1056,33 +1071,93 @@ export default function Admin({ online }) {
   const [session, setSession] = useState('loading');
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
-  const [section, setSection] = useState('overview');
+  const [section, setSection] = useState(() => {
+    const key = window.location.hash.slice(1);
+    return tabs.some(([tab]) => tab === key) ? key : 'overview';
+  });
+  const [account, setAccount] = useState(null);
+  const [sessionNotice, setSessionNotice] = useState('');
+  const [signingOut, setSigningOut] = useState(false);
+  const sessionGeneration = useRef(0);
   const config = useAdminQuery('/api/config', online);
+
+  useEffect(() => {
+    function expire() {
+      sessionGeneration.current += 1;
+      if (session === 'active') setSessionNotice('Your session has expired. Sign in again to continue.');
+      setAccount(null);
+      setSession('signed-out');
+    }
+    function followHash() {
+      const key = window.location.hash.slice(1);
+      if (key === 'main') return;
+      setSection(tabs.some(([tab]) => tab === key) ? key : 'overview');
+    }
+    window.addEventListener(SESSION_EXPIRED, expire);
+    window.addEventListener('hashchange', followHash);
+    return () => {
+      window.removeEventListener(SESSION_EXPIRED, expire);
+      window.removeEventListener('hashchange', followHash);
+    };
+  }, [session]);
 
   useEffect(() => {
     if (!online) return;
     const controller = new AbortController();
-    api('/api/admin/session', { signal: controller.signal })
-      .then(() => {
+    const generation = sessionGeneration.current;
+    let checking = false;
+    async function checkSession() {
+      if (checking || controller.signal.aborted) return;
+      checking = true;
+      try {
+        const user = await sessionApi('/api/admin/session', { signal: controller.signal });
+        if (controller.signal.aborted || generation !== sessionGeneration.current) return;
+        setAccount(user);
         setSession('active');
         setError('');
-      })
-      .catch((problem) => {
-        if (problem.name === 'AbortError') return;
-        setSession(problem.status === 401 || problem.status === 403 ? 'signed-out' : 'error');
+      } catch (problem) {
+        if (controller.signal.aborted || generation !== sessionGeneration.current || problem.name === 'AbortError') return;
+        if (problem.status === 401 || problem.status === 403) {
+          setAccount(null);
+          if (session === 'active') setSessionNotice('Your session has expired. Sign in again to continue.');
+        }
+        setSession(current => problem.status === 401 || problem.status === 403 ? 'signed-out' : current === 'active' ? current : 'error');
         if (problem.status !== 401 && problem.status !== 403) setError(problem.message);
-      });
+      } finally {
+        checking = false;
+      }
+    }
+    checkSession();
     return () => controller.abort();
   }, [online, revision]);
 
+  useEffect(() => {
+    if (session !== 'active' || !online) return;
+    const recheck = () => { if (document.visibilityState === 'visible') setRevision(value => value + 1); };
+    window.addEventListener('focus', recheck);
+    const timer = setInterval(recheck, 60000);
+    return () => { window.removeEventListener('focus', recheck); clearInterval(timer); };
+  }, [session, online]);
+
+  function navigate(key) {
+    setSection(key);
+    window.location.hash = key;
+  }
+
   async function logout() {
+    sessionGeneration.current += 1;
+    setSigningOut(true);
     setError('');
     try {
       await api('/api/admin/logout', { method: 'POST', body: {} });
+      setAccount(null);
+      setSessionNotice('');
       setSession('signed-out');
     } catch (problem) {
       if (problem.status === 401) setSession('signed-out');
       else setError(problem.message);
+    } finally {
+      setSigningOut(false);
     }
   }
 
@@ -1090,14 +1165,14 @@ export default function Admin({ online }) {
     <>
       <Header schoolName={config.data?.schoolName}>
         {session === 'active' && (
-          <button className="button secondary" type="button" onClick={logout} disabled={!online}>
-            <LogOut size={17} aria-hidden="true" /> Sign out
+          <button className="button secondary" type="button" onClick={logout} disabled={!online || signingOut}>
+            <LogOut size={17} aria-hidden="true" /> {signingOut ? 'Signing out…' : 'Sign out'}
           </button>
         )}
       </Header>
       {session === 'loading' && (
         <main id="main" tabIndex={-1} className="shell focused">
-          {online && <Loading>Checking admin session…</Loading>}
+          <Loading>{online ? 'Checking admin session…' : 'Reconnect to check your admin session.'}</Loading>
         </main>
       )}
       {session === 'error' && (
@@ -1112,36 +1187,47 @@ export default function Admin({ online }) {
       {session === 'signed-out' && (
         <Login
           online={online}
-          onLogin={() => {
+          notice={sessionNotice}
+          onLogin={user => {
+            sessionGeneration.current += 1;
+            setAccount(user);
+            setSessionNotice('');
+            setError('');
             setSession('active');
-            setSection('overview');
           }}
         />
       )}
       {session === 'active' && (
         <div className="shell admin-shell">
           <nav className="admin-nav" aria-label="Administrator sections">
+            <p className="admin-nav-label">WORKSPACE</p>
             {tabs.map(([key, label, Icon]) => (
               <button
                 type="button"
                 aria-current={section === key ? 'page' : undefined}
-                onClick={() => setSection(key)}
+                onClick={() => navigate(key)}
                 key={key}
               >
                 <Icon size={19} aria-hidden="true" />
                 {label}
               </button>
             ))}
+            <div className="admin-nav-footer">
+              <a href="/kiosk" target="_blank" rel="noopener noreferrer">Kiosk display <ExternalLink size={13} /></a>
+              <a href="/printer" target="_blank" rel="noopener noreferrer">Printer display <ExternalLink size={13} /></a>
+              {account?.username && <span><ShieldCheck size={14} /> {account.username}</span>}
+            </div>
           </nav>
           <main id="main" tabIndex={-1} className="admin-main">
             <ErrorMessage message={error} />
-            {section === 'overview' && <Overview online={online} />}
+            {section === 'overview' && <Overview online={online} navigate={navigate} />}
             {['orders', 'payments', 'jobs'].includes(section) && (
               <Orders key={section} mode={section} online={online} />
             )}
             {section === 'printer' && <PrinterPage online={online} />}
             {section === 'settings' && <SettingsPage online={online} changed={config.refresh} />}
             {section === 'reports' && <Reports online={online} />}
+            {section === 'access' && <AccessPage online={online} config={config.data} />}
           </main>
         </div>
       )}
