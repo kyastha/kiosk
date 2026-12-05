@@ -26,7 +26,7 @@ const steps = [
   ['Files', 'Enter your name and select up to eight files on your phone.'],
   ['Settings', 'Preview each file and choose pages, copies, orientation and scaling.'],
   ['Review', 'Check every file and the total price before continuing.'],
-  ['Test payment', 'Continue to pay opens the live camera scanner. Point it at the payment QR, then enter the demo PIN on your phone.'],
+  ['Payment', 'Continue to pay opens the live camera scanner. Point it at the payment QR, then enter the demo PIN on your phone.'],
   ['Printing', 'Follow the print queue and collect your pages when the printer reports completion.'],
 ];
 const journeyStages = { SCANNED: 0, SELECTING: 1, UPLOADING: 1, SETTINGS: 2, REVIEW: 3, pending: 4, paid: 5, failed: 4 };

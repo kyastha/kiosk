@@ -98,7 +98,7 @@ test('laptop display tracks the phone journey, shows payment QR, then retains pr
   await expect.poll(() => paymentQr.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
   await expect(page.getByRole('region', { name: 'Order test payment QR' })).toContainText('NPR 5');
   await expect(qr).toHaveCount(0);
-  await expect(workflow.locator('[aria-current="step"]')).toContainText('Test payment');
+  await expect(workflow.locator('[aria-current="step"]')).toContainText('Payment');
   await expect(page.getByText('Step 5 of 6', { exact: true })).toBeVisible();
   await expect(page.getByText('Private kiosk customer')).toHaveCount(0);
   await expect(page.getByText('private-kiosk-fixture.pdf')).toHaveCount(0);
